@@ -1,0 +1,38 @@
+# Lima VM used to run the Playwright integration tests on a virtual (Xvfb) display, so
+# VS Code windows never appear on the host. Managed by the `sandbox-*` mise tasks; the
+# repository mount is added at creation time (see `sandbox-create` in mise.toml).
+minimumLimaVersion: 2.0.0
+vmType: vz
+cpus: 4
+memory: 4GiB
+disk: 20GiB
+images:
+  - location: https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-arm64.img
+    arch: aarch64
+  - location: https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-amd64.img
+    arch: x86_64
+mountType: virtiofs
+# overridden by `sandbox-create` so that only this repository is visible in the VM
+mounts: []
+containerd:
+  system: false
+  user: false
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      # Xvfb + the shared libraries Electron (VS Code) needs at runtime
+      apt-get install -y --no-install-recommends \
+        xvfb xauth rsync ca-certificates curl git \
+        libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libgtk-3-0t64 libgbm1 \
+        libasound2t64 libxkbfile1 libsecret-1-0 libxss1 libdrm2 libxshmfence1
+  - mode: user
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      if [ ! -x "$HOME/.local/bin/mise" ]; then
+        curl -fsSL https://mise.run | sh
+      fi

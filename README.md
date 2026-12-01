@@ -260,3 +260,11 @@ You can then install all dependencies for this project as follows:
 mise activate
 mise install
 ```
+
+### Integration Tests
+
+The integration tests (`mise test-integration`) drive real VS Code windows using Playwright. To keep those windows off your screen they run, by default, inside a small Linux VM (managed by [Lima](https://lima-vm.io/), which `mise install` provides) on a virtual display. The first run creates the VM, which takes a few minutes; later runs reuse it. Arguments are forwarded to `playwright test`, e.g. `mise test-integration -g 'replay'`. Test results and the HTML report are copied back to `test-results/` and `playwright-report/`.
+
+- `HEADED=true mise test-integration`: run directly on the host instead, with visible windows
+- `mise sandbox-stop` / `mise sandbox-delete`: stop or remove the VM (delete it after editing `src/test/integration/sandbox/lima.yaml`)
+- `mise sandbox-shell`: open a shell in the VM for debugging

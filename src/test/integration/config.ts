@@ -47,8 +47,14 @@ export const test = base.extend<TestFixtures>({
         if (coverage) {
             env = { NODE_V8_COVERAGE: './coverage/integration/tmp/' };
         }
-        if (ci) {
-            env = { ...env, DISPLAY: ':99' };
+        // `DISPLAY` and `XAUTHORITY` are set when running under `xvfb-run` (e.g. in the
+        // sandbox VM, see `sandbox/run-in-vm.sh`); CI starts its own Xvfb on :99
+        const display = process.env.DISPLAY || (ci ? ':99' : undefined);
+        if (display) {
+            env = { ...env, DISPLAY: display };
+        }
+        if (process.env.XAUTHORITY) {
+            env = { ...env, XAUTHORITY: process.env.XAUTHORITY };
         }
 
         const electronApp = await _electron.launch({
