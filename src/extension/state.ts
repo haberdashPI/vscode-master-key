@@ -296,17 +296,10 @@ function updateCodeVariables(
         selections?: readonly vscode.Selection[]; },
 ) {
     const doc = e.textEditor?.document;
-    let selCount = 0;
-    if (e.selections) {
-        for (const sel of e.selections) {
-            if (!sel.isEmpty) {
-                selCount += 1;
-            }
-            if (selCount > 1) {
-                break;
-            }
-        }
-    }
+    const hasSelection = e.selections?.some(sel => !sel.isEmpty) ?? false;
+    // like VSCode's `editorHasMultipleSelections` context key, this counts all cursors,
+    // including empty selections
+    const hasMultipleSelections = (e.selections?.length ?? 0) > 1;
 
     let firstSelectionOrWord: string;
     if (doc && e.selections && e.selections[0].isEmpty) {
@@ -327,8 +320,8 @@ function updateCodeVariables(
         editorLangId = e?.textEditor?.document?.languageId;
     }
     const opt = { namespace: 'code' };
-    state.set('editorHasSelection', selCount > 0, opt);
-    state.set('editorHasMultipleSelections', selCount > 1, opt);
+    state.set('editorHasSelection', hasSelection, opt);
+    state.set('editorHasMultipleSelections', hasMultipleSelections, opt);
     state.set('editorLangId', editorLangId || '', opt);
     state.set('firstSelectionOrWord', firstSelectionOrWord, opt);
 }

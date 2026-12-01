@@ -112,8 +112,8 @@ use crate::{
 ///
 /// - any value available at read-time (see above)
 /// - `code.editorHasSelection`: true if there is any selection, false otherwise
-/// - `code.editorHasMultipleSelections`: true if there are multiple selections, false
-///   otherwise
+/// - `code.editorHasMultipleSelections`: true if there are multiple selections (including
+///   multiple cursors with empty selections), false otherwise
 /// - `code.firstSelectionOrWord`: the first selection, or the word under the first cursor
 ///   if the selection is empty
 /// - `code.editorLangId`: the [language
