@@ -18,6 +18,8 @@ watchexec = "2.3.2"
 # this ensures that profiling tools (profdata, cov, etc...) as cargo subcommands
 "github:taiki-e/cargo-llvm-cov" = "0.6.21"
 "npm:lcov-summary" = "1.0.1"
+# runs the integration tests in a VM so VS Code windows don't appear (see `test-integration`)
+lima = "2.3.0"
 
 [[tools.rust]]
 version = "1.90.0"
@@ -58,6 +60,7 @@ run = [
 ]
 
 [vars]
+sandbox_vm = "master-key-test"
 nightly_version = "nightly-2026-08-20"
 coverage_options = '''--ignore-filename-regex '/.cargo/registry' --ignore-filename-regex '.rustup/toolchains' --ignore-filename-regex 'rustc/' --compilation-dir src/rust/parsing --instr-profile coverage/parsing.profdata --Xdemangler rustfilt'''
 
@@ -187,10 +190,59 @@ cat coverage/*_coverage.info o> coverage/lcov.info
 lcov-summary coverage/lcov.info
 '''
 
+# Integration tests open real VS Code windows. Outside of CI they run inside a Lima VM on
+# a virtual display so nothing pops up on your screen; set `HEADED=true` to run them
+# directly on the host instead. Extra arguments are passed to `playwright test`
+# (e.g. `mise test-integration -g 'replay'`).
 [tasks.test-integration]
 depends = ['add_ignore_bindings']
 depends_post = ['ignore_bindings_cleanup']
-run = 'pnpm exec playwright test'
+shell = 'nu -c'
+run = '''
+def --wrapped main [...args] {
+    let headed = ($env.HEADED? | default false | into bool)
+    let ci = ($env.CI? | default false | into bool)
+    if $headed or $ci {
+        pnpm exec playwright test ...$args
+    } else {
+        mise run sandbox-start
+        let repo = (pwd)
+        (limactl shell --workdir / {{vars.sandbox_vm}}
+            env $"COVERAGE=($env.COVERAGE? | default false)"
+            $"NODE_VERSION=(mise tool node --requested)"
+            $"PNPM_VERSION=(mise tool npm:pnpm --requested)"
+            $"($repo)/src/test/integration/sandbox/run-in-vm.sh" $repo ...$args)
+    }
+}
+main
+'''
+
+# create (on first use) and boot the integration-test VM
+[tasks.sandbox-start]
+shell = 'nu -c'
+run = '''
+let vm = '{{vars.sandbox_vm}}'
+let existing = (limactl list --json | lines | each { from json } | where name == $vm)
+if ($existing | is-empty) {
+    let mounts = ([{location: (pwd), writable: true}] | to json --raw)
+    (limactl create --tty=false --name $vm --set $".mounts = ($mounts)"
+        src/test/integration/sandbox/lima.yaml)
+}
+if ($existing | is-empty) or ($existing.0.status != 'Running') {
+    limactl start --tty=false $vm
+}
+'''
+
+[tasks.sandbox-stop]
+run = 'limactl stop {{vars.sandbox_vm}}'
+
+# remove the VM entirely (e.g. after changing sandbox/lima.yaml)
+[tasks.sandbox-delete]
+run = 'limactl delete --force {{vars.sandbox_vm}}'
+
+# open a shell inside the VM, for debugging the sandbox
+[tasks.sandbox-shell]
+run = 'limactl shell {{vars.sandbox_vm}}'
 
 [tasks.extract-docs]
 sources = ['README.md', 'src/extension/**/*.ts', 'src/rust/**/*.rs', 'src/docs/**/*.md']
