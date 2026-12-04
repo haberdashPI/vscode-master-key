@@ -455,31 +455,46 @@ let extensionPresetsDir: vscode.Uri; // populated in `activate`
 const presetFiles = ['larkin.toml', 'vim.toml', 'emacs.toml'];
 export async function loadPresets() {
     const release = await commandMutex.acquire();
-    if (bindingPresets.size == 0) {
-        // NOTE: we cannot simply list files in the given directory
-        // because this API is not available for Web applications
-        checksumOfAllPresets = '';
-        for (const preset of presetFiles) {
-            const uri = Utils.joinPath(extensionPresetsDir, preset);
-            const data = new KeyFileData(uri);
-            const name = (await data.bindings()).name();
-            bindingPresets.set(name, data);
-            presetOrder.push(name);
-            const checksumBytes = await crypto.subtle.digest(
-                'SHA-256',
-                new Uint8Array(await data.data()),
-            );
-            checksumOfAllPresets += Buffer.from(checksumBytes).toString('base64');
+    // the mutex must be released no matter what: `master-key.do` also acquires it, so
+    // holding on to it after an error would leave every keybinding unresponsive
+    try {
+        if (bindingPresets.size == 0) {
+            // NOTE: we cannot simply list files in the given directory
+            // because this API is not available for Web applications
+            checksumOfAllPresets = '';
+            try {
+                for (const preset of presetFiles) {
+                    const uri = Utils.joinPath(extensionPresetsDir, preset);
+                    const data = new KeyFileData(uri);
+                    const name = (await data.bindings()).name();
+                    bindingPresets.set(name, data);
+                    presetOrder.push(name);
+                    const checksumBytes = await crypto.subtle.digest(
+                        'SHA-256',
+                        new Uint8Array(await data.data()),
+                    );
+                    checksumOfAllPresets += Buffer.from(checksumBytes).toString('base64');
+                }
+                // checksum the checksums (so we have a single constant value; could also
+                // just hash here)
+                const encoder = new TextEncoder();
+                const bytes = encoder.encode(checksumOfAllPresets);
+                const checksumBytes =
+                    await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
+                checksumOfAllPresets = Buffer.from(checksumBytes).toString('base64');
+            } catch (e) {
+                // don't leave a partially loaded set of presets behind: the next call
+                // should try loading them again from scratch
+                bindingPresets.clear();
+                presetOrder.length = 0;
+                checksumOfAllPresets = '';
+                throw e;
+            }
         }
-        // checksum the checksums (so we have a single constant value; could also just
-        // hash here)
-        const encoder = new TextEncoder();
-        const bytes = encoder.encode(checksumOfAllPresets);
-        const checksumBytes = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
-        checksumOfAllPresets = Buffer.from(checksumBytes).toString('base64');
+        return bindingPresets;
+    } finally {
+        release();
     }
-    release();
-    return bindingPresets;
 }
 
 async function listPresets(): Promise<KeyFileData[]> {
