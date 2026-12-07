@@ -57,20 +57,29 @@ export async function updateBindings(context: vscode.ExtensionContext) {
         const ignore = 'Ignore This Update';
         const ignoreForever = 'Ignore Forever';
         userKnowsPresetsAreOutdates = true;
-        const response = await vscode.window.showWarningMessage(clean(`
+        // NOTE: we handel the promise using `then` rather than awaiting a response:
+        // Awaiting here would leave every keybinding unresponsive until the user dismissed
+        // the notification.
+        const presetChecksum = checksumOfAllPresets;
+        vscode.window.showWarningMessage(clean(`
             Master Key's binding presets have been updated. Re-activate your keybindings
             if you use a preset or depend on a preset (using 'source').
-        `), ignore, ignoreForever);
-        if (response === ignore) {
-            context.globalState.update(CONFIG_PRESET_CHECKSUM, checksumOfAllPresets);
-        } else if (response === ignoreForever) {
-            const config = vscode.workspace.getConfiguration('master-key');
-            config.update('ignorePresetUpdates', true, vscode.ConfigurationTarget.Global);
-            vscode.window.showInformationMessage(clean(`
-                Preset updates will now be ignored forever. Change this by setting
-                'master-key.ignorePresetUpdates' to 'false' in your configuration.
-            `));
-        }
+        `), ignore, ignoreForever).then((response) => {
+            if (response === ignore) {
+                context.globalState.update(CONFIG_PRESET_CHECKSUM, presetChecksum);
+            } else if (response === ignoreForever) {
+                const config = vscode.workspace.getConfiguration('master-key');
+                config.update(
+                    'ignorePresetUpdates',
+                    true,
+                    vscode.ConfigurationTarget.Global,
+                );
+                vscode.window.showInformationMessage(clean(`
+                    Preset updates will now be ignored forever. Change this by setting
+                    'master-key.ignorePresetUpdates' to 'false' in your configuration.
+                `));
+            }
+        });
         return;
     }
 }
