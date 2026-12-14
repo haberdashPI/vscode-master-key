@@ -220,6 +220,7 @@ function captureOneKey() {
 const charArgs = z.
     object({
         char: z.string().optional(),
+        replaceWholeSelection: z.boolean().optional(),
     }).
     strict();
 
@@ -228,10 +229,14 @@ const charArgs = z.
  * @order 110
  *
  * Replace character under the cursor with the given character: if `char` is left blank,
- * user is prompted for the character.
+ * user is prompted for the character. When `replaceWholeSelection` is true, the entire
+ * selected range is replaced with the given character repeated to match the length of
+ * the selection.
  *
  * **Arguments**
  * - `char` (optional): character to replace with
+ * - `replaceWholeSelection` (optional): when true, replace the entire selected range with
+ *   the given character repeated to match the length of the selection.
  */
 async function replaceChar(args_: unknown): Promise<CommandResult> {
     const editor_ = vscode.window.activeTextEditor;
@@ -243,9 +248,19 @@ async function replaceChar(args_: unknown): Promise<CommandResult> {
     let args = validateInput('replaceChar', args_, charArgs);
     if (args) {
         const char = args.char === undefined ? await captureOneKey() : args.char;
+        const replaceWholeSelection = args.replaceWholeSelection === true;
         editor.edit((edit) => {
             for (const s of editor.selections) {
-                edit.replace(new vscode.Range(s.active, s.active.translate(0, 1)), char);
+                if (replaceWholeSelection && !s.isEmpty) {
+                    const range = new vscode.Range(s.start, s.end);
+                    const length = editor.document.getText(range).length;
+                    edit.replace(range, char.repeat(length));
+                } else {
+                    edit.replace(
+                        new vscode.Range(s.active, s.active.translate(0, 1)),
+                        char,
+                    );
+                }
             }
         });
         args = { ...args, char };

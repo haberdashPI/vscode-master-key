@@ -30,6 +30,29 @@ command = "master-key.setMode"
 args.value = "insert"
 mode = "replace"
 
+[[mode]]
+name = "replaceWholeSelection"
+
+[[mode.whenNoBinding.run]]
+command = "master-key.replaceChar"
+args.char = '{{key.captured}}'
+args.replaceWholeSelection = true
+
+[[mode.whenNoBinding.run]]
+command = "cursorRight"
+
+[[bind]]
+key = "alt+shift+s"
+command = "master-key.setMode"
+args.value = "replaceWholeSelection"
+mode = "insert"
+
+[[bind]]
+key = "alt+shift+s"
+command = "master-key.setMode"
+args.value = "insert"
+mode = "replaceWholeSelection"
+
 [[bind]]
 doc.name = "record"
 key = "ctrl+shift+q"
