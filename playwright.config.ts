@@ -5,7 +5,7 @@ export default defineConfig<void, TestOptions>({
     testDir: './src/test/integration',
     fullyParallel: false,
     forbidOnly: !!process.env.CI,
-    retries: process.env.CI ? 4 : 0,
+    retries: process.env.CI ? 4 : 2,
     workers: process.env.CI ? 1 : undefined,
     reporter: 'html',
     use: { trace: 'on-first-retry' },

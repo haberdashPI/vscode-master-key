@@ -36,6 +36,47 @@ test.describe('mode.whenNoBindings.run option', () => {
         await expect(newText).toBeVisible();
     });
 
+    test(
+        'replaces entire selection when replaceWholeSelection is true ' +
+        'and falls back to single char on empty selection',
+        async ({ workbox }) => {
+            const result = await setup(workbox);
+            const editor = result.editor;
+
+            await editor.pressSequentially('This is a test of replace ');
+            await expect(
+                workbox.getByText('This is a test of replace '),
+            ).toBeVisible();
+
+            const textbox = workbox.locator('[id="workbench.parts.editor"]').
+                getByRole('textbox', { name: 'The editor is not accessible' });
+            for (let i = 0; i < 7; i++) {
+                await textbox.press('Shift+ArrowRight');
+            }
+            await textbox.press('Alt+Shift+s');
+            const statusBarMode = workbox.locator(
+                'div[aria-label="Keybinding Mode: replaceWholeSelection"]',
+            );
+            await expect(statusBarMode).toBeVisible();
+            await textbox.pressSequentially('X', { delay: 100 });
+
+            await expect(
+                workbox.getByText(
+                    'This is a test of replace XXXXXXX fugiat magna',
+                ),
+            ).toBeVisible();
+
+            await textbox.press('Home');
+            await textbox.pressSequentially('X', { delay: 100 });
+
+            await expect(
+                workbox.getByText(
+                    'Xhis is a test of replace XXXXXXX fugiat magna',
+                ),
+            ).toBeVisible();
+        },
+    );
+
     if (process.env.CI !== 'true') {
         test('can be recorded and replayed', async ({ workbox }) => {
             const result = await setup(workbox);
