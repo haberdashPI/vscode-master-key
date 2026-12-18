@@ -120,7 +120,7 @@ const selectHistoryArgs = z.
     object({
         range: z.object({ from: z.number(), to: z.number() }).optional(),
         index: z.number().optional(),
-        value: z.unknown(), // always a ReifiedBinding[], but we bypass validation
+        value: z.unknown().optional(), // always a ReifiedBinding[], but bypass validation
         register: z.string().optional(),
     }).
     strict().

@@ -6,10 +6,10 @@ import { CursorShape } from '../rust/parsing/lib/parsing';
 
 // function validateInput(command: string, args_: unknown,
 //     using: z.ZodUn);
-export function validateInput<T, Def extends z.ZodTypeDef, I>(
+export function validateInput<T>(
     command: string,
     args_: unknown,
-    using: z.ZodType<T, Def, I>,
+    using: z.ZodType<T>,
 ): T | undefined {
     const result = using.safeParse(args_ || {});
     if (!result.success) {

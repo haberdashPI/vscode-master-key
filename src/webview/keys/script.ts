@@ -99,11 +99,10 @@ window.addEventListener('message', (event: MessageEvent<VisualDocMessage>) => {
             `;
                 detail.classList.remove('empty');
             }
-            if (kinds && args.kind) {
-                setColor(name, kinds[args.kind], config);
-                if (label) {
-                    setColor(label, kinds[args.kind], config);
-                }
+            const kindInfo = args.kind ? kinds?.[args.kind] : undefined;
+            setColor(name, kindInfo, config);
+            if (label) {
+                setColor(label, kindInfo, config);
             }
         } else {
             if (detail) {
