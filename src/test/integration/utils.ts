@@ -10,6 +10,7 @@ export async function openFile(page: Page, file: string) {
     await openInput.pressSequentially(file);
     while (await openInput.isVisible()) {
         await openInput.press('Enter', { delay: 100 });
+        await openInput.waitFor({ state: 'hidden', timeout: 1000 }).catch(() => {});
     }
     return;
 }
@@ -20,6 +21,7 @@ export async function runCommand(page: Page, command: string) {
     await palette.pressSequentially(command);
     while (await palette.isVisible()) {
         await palette.press('Enter', { delay: 100 });
+        await palette.waitFor({ state: 'hidden', timeout: 1000 }).catch(() => {});
     }
     return;
 }
