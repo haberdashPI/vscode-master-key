@@ -17,7 +17,10 @@ import { onCommandComplete, showExpressionErrors } from './do';
  * **Arguments**
  * - `text`: The text to search for; if left blank, search string is requested from user
  * - `acceptAfter` (optional): If specified, limits the number of characters required from
- *   the user to the given number.
+ *   the user to the given number. By default, while entering the search text in the editor,
+ *   Backspace deletes the last captured character and Enter accepts the text entered so
+ *   far; see [`master-key.captureKeys`](/commands/captureKeys) for details on capture mode
+ *   and its default bindings.
  * - `backwards` (default=false): Whether to search forward (default) or backwards from
  *   cursor position
  * - `caseSensitive` (default=false): Whether the search-string matching is sensitive to the
@@ -594,28 +597,18 @@ async function search(args_: unknown[]): Promise<CommandResult> {
         // when there are a fixed number of keys use `type` command
         if (state.args.acceptAfter) {
             const acceptAfter = state.args.acceptAfter;
-            let stop = false;
-            state.text = await captureKeys((result, char) => {
-                if (char === '\n') {
-                    stop = true;
-                } else {
-                    result += char;
-                    state.text = result;
+            state.text = await captureKeys({
+                acceptAfter,
+                onChange: (captured) => {
+                    state.text = captured;
                     if (state.args.skip >= 0) {
                         navigateToNextMatch(state, editor, false);
                     }
-                    if (state.text.length >= acceptAfter) {
-                        stop = true;
-                    }
-                    // there are other-ways to cancel key capturing so we need to update
-                    // the arguments on every keypress
-                }
-                return [result, stop];
+                },
             });
-            if (!state.text) {
-                return 'cancel';
+            if (state.text) {
+                navigatePastSkippedMatches(state, editor);
             }
-            navigatePastSkippedMatches(state, editor);
         } else {
             keyState.set(MODE, 'capture');
             keyState.resolve();
@@ -655,17 +648,16 @@ async function search(args_: unknown[]): Promise<CommandResult> {
             });
             await inputResult;
             navigatePastSkippedMatches(state, editor);
+            keyState.set(MODE, state.oldMode);
+            keyState.resolve();
         }
-        keyState.set(MODE, state.oldMode);
-        keyState.resolve();
     }
     if (state.text) {
         return { ...state.args, text: state.text };
     } else {
         editor.selections = state.searchFrom;
+        clearSearchDecorations(editor);
         revealActive(editor, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
-        keyState.set(MODE, state.oldMode);
-        keyState.resolve();
         return 'cancel';
     }
 }

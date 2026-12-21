@@ -27,7 +27,7 @@ use crate::{
 ///
 /// # Expressions
 ///
-/// You can use expressions in a number of places inside [bind](/bindings/bind)
+/// You can use expressions in a number of places inside [bind](/bindings/bind),
 /// [define](/bindings/define) and [mode](/bindings/bind). An expression is a snippet of
 /// code surrounded by double curly braces <code v-pre>{{like + this}}</code> that occurs
 /// within a TOML string.
@@ -92,11 +92,8 @@ use crate::{
 ///   the regular expression
 /// - `all_modes()`: returns an array of strings of all keybinding modes defined by the
 ///   current keybinding set. It does not include the automatically defined mode
-///   `"capture"`. It is rarely advised to define bindings for this mode.
-///   The "capture" is used to capture keys typed during
-///   [`master-key.search`](/commands/search)
-///   and [`master-key.captureKeys`](/commands/captureKeys). Defining bindings for
-///   a key will prevent it from being captured by these commands.
+///   `"capture"`. The "capture" mode is active while commands await typed keys in the
+///   editor: see [capture mode](/bindings/mode#capture-mode) for details.
 /// - `not_modes([exclusions])`: given an array of strings of excluded modes, returns all
 ///   keybinding modes defined by the current keybinding set that are not among these
 ///   exclusions. Like `all_modes` the mode "capture" is not included.

@@ -117,6 +117,12 @@ command = "master-key.search"
 args.acceptAfter = 1
 
 [[bind]]
+doc.name = "to two letters"
+key = "y"
+command = "master-key.search"
+args.acceptAfter = 2
+
+[[bind]]
 doc.name = "record"
 key = "shift+q"
 when = "!master-key.record"
