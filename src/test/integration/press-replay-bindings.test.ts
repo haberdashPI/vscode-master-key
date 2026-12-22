@@ -133,6 +133,75 @@ test.describe('Recorded keypresses', () => {
     }
 
     if (process.env.CI !== 'true') {
+        test(
+            'Backspace and Enter edit captured input in captureKeys',
+            async ({ workbox }) => {
+                const { editor, pos } = await setup(workbox);
+                await editor.press('s');
+                await editor.press('x');
+                await editor.press('Backspace');
+                await editor.press('c');
+                await editor.press('Enter');
+                await expect(pos).toHaveText('Ln 1, Col 4');
+                await expect(workbox.getByText('a b c d')).toBeVisible();
+            },
+        );
+
+        test('Backspace and Enter edit captured input in search', async ({ workbox }) => {
+            const { editor, pos } = await setup(workbox);
+            await editor.press('y');
+            await editor.press('x');
+            await editor.press('Backspace');
+            await editor.press('c');
+            await editor.press('Enter');
+            await expect(pos).toHaveText('Ln 1, Col 4');
+            await expect(workbox.getByText('a b c d')).toBeVisible();
+        });
+
+        test(
+            'Backspace and Enter cancel one-key capture',
+            async ({ workbox }) => {
+                const { editor } = await setup(workbox);
+                await editor.press('r');
+                await editor.press('Backspace');
+                await expect(workbox.getByText('a b c d')).toBeVisible();
+
+                await editor.press('r');
+                await editor.press('Enter');
+                await expect(workbox.getByText('a b c d')).toBeVisible();
+
+                await editor.press('Control+i');
+                await editor.press('Backspace');
+                await expect(workbox.getByText('a b c d')).toBeVisible();
+
+                await editor.press('Control+i');
+                await editor.press('Enter');
+                await expect(workbox.getByText('a b c d')).toBeVisible();
+
+                await editor.press('r');
+                await editor.press('x');
+                await expect(workbox.getByText('x b c d')).toBeVisible();
+            },
+        );
+
+        test(
+            'Mode-switching binding cancels capture after partial input',
+            async ({ workbox }) => {
+                const { editor, pos } = await setup(workbox);
+                await editor.press('s');
+                await editor.press('c');
+                await editor.press('Escape');
+                await expect(pos).toHaveText('Ln 1, Col 1');
+
+                await editor.press('y');
+                await editor.press('c');
+                await expect(pos).toHaveText('Ln 1, Col 4');
+                await editor.press('Escape');
+                await expect(pos).toHaveText('Ln 1, Col 1');
+            },
+        );
+    }
+    if (process.env.CI !== 'true') {
         test('Replays search with canceled input', async ({ workbox }) => {
             const { editor, pos } = await setup(workbox);
             await editor.press('Shift+q');

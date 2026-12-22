@@ -77,7 +77,9 @@ use crate::{err, wrn};
 pub struct ModeInput {
     /// @forBindingField mode
     ///
-    /// - ❗`name`: The name of the mode; displayed in the bottom left corner of VSCode
+    /// - ❗`name`: The name of the mode; displayed in the bottom left corner of VSCode. the
+    ///   mode "capture" is reserved and cannot be used.
+    ///   See [capture mode](/bindings/mode#capture-mode) below for details.
     name: String,
 
     /// @forBindingField mode
@@ -136,6 +138,46 @@ pub struct ModeInput {
     #[serde(flatten)]
     other_fields: HashMap<String, toml::Value>,
 }
+
+/// @forBindingField mode
+///
+/// ## Capture Mode
+///
+/// Master Key always defines an implicit mode named `"capture"`, which cannot be defined in
+/// `[[mode]]` by the user. It is activated while a command awaits typed keys in the editor,
+/// for the following commands:
+///
+/// - [`master-key.captureKeys`](/commands/captureKeys)
+/// - [`master-key.search`](/commands/search) when `acceptAfter` is set
+/// - [`master-key.replaceChar`](/commands/replaceChar)
+/// - [`master-key.insertChar`](/commands/insertChar).
+///
+/// While in capture mode:
+///
+/// - Typed characters are appended to the captured text.
+/// - Any binding defined for the `capture` mode takes precedence over capturing that key.
+/// - By default backspace is bound to  [`master-key.captureBackspace`](/commands/captureBackspace),
+///   removing the last captured character. In one-character prompts
+///   ([`master-key.replaceChar`](/commands/replaceChar) and
+///   [`master-key.insertChar`](/commands/insertChar)), where there is nothing to remove,
+///   Backspace cancels the command.
+/// - By default enter is bound to [`master-key.captureAccept`](/commands/captureAccept), accepting
+///   the captured text so far. If the captured text is empty, the command is canceled.
+/// - Commands with an `acceptAfter` argument stop capturing automatically once that many
+///   characters have been entered.
+/// - A binding that switches modes (such as Escape →
+///   [`master-key.enterNormal`](/commands/enterNormal)) cancels the command, even if
+///   some keys have already been captured.
+///
+/// To override one of the default bindings, define a binding for
+/// the key in the `capture` mode:
+///
+///   ```toml
+///   [[bind]]
+///   mode = '{{all_modes() + ["capture"]}}'
+///   key = "backspace"
+///   command = "master-key.enterNormal"
+///   ```
 
 impl Expanding for ModeInput {
     fn is_constant(&self) -> bool {

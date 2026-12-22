@@ -226,6 +226,16 @@
                 "key": "ctrl+k tab",
                 "mac": "cmd+k tab",
                 "command": "master-key.toggleVisualDocModifiers"
+            },
+            {
+                "key": "backspace",
+                "command": "master-key.captureBackspace",
+                "when": "master-key.mode == 'capture' && editorTextFocus"
+            },
+            {
+                "key": "enter",
+                "command": "master-key.captureAccept",
+                "when": "master-key.mode == 'capture' && editorTextFocus"
             }
         ],
         "configuration": {

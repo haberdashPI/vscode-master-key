@@ -39,7 +39,7 @@ export async function runCommandsForMode(mode: ReifiedMode) {
         if (!typeSubscription) {
             try {
                 typeSubscription = vscode.commands.registerCommand('type', onType);
-            } catch (_) {
+            } catch {
                 vscode.window.
                     showErrorMessage(
                         clean(`Master key failed to capture keyboard input. You
@@ -78,25 +78,37 @@ export async function runCommandsForMode(mode: ReifiedMode) {
     }
 }
 
-// captureKeys requests input from the user by subscribing to `type` events `onUpdate` is
-// called for every key press, it receives two values, `result` containing the entire
-// sequence of previous keys pressed and `char` containing the current key press. It should
-// return the final result (usually result + char) and a boolean indicating whether to stop
-// capturing keys. The return value of `captureKeys` contains the entire sequence of keys
-// captured, as computed by `onUpdate`.
+// The currently active capture session, if any. Commands bound during capture mode (such
+// as Backspace and Enter; see package.json) use this to interact with the active
+// `captureKeys` call.
+type CaptureSession = {
+    backspace: () => void;
+    accept: () => void;
+};
+let activeCapture: CaptureSession | undefined;
 
-// TODO: `onUpdate` is needlessly complicated. We can handle updating the text inside
-// `captureKeys`, we can have an `acceptsAfter` implemented in `captureKeys` and we can
-// handle cancel keys via the ability to define commands inside the `capture` mode.
-type UpdateFn = (captured: string, nextChar: string) => [string, boolean];
-export async function captureKeys(onUpdate: UpdateFn): Promise<string> {
+type CaptureOptions = {
+    // number of keys to capture before accepting automatically
+    acceptAfter?: number;
+    // called whenever the captured text changes (typing or backspace)
+    onChange?: (captured: string) => void;
+    // end capture (resolving with empty input) if backspace is pressed with nothing
+    // captured
+    cancelOnEmptyBackspace?: boolean;
+};
+
+// captureKeys requests input from the user by subscribing to `type` events and manages
+// the captured string. It resolves once the user accepts (e.g. via Enter, see
+// `master-key.captureAccept`), `acceptAfter` keys have been typed, or the user switches
+// modes (e.g. via Escape).
+export async function captureKeys(options: CaptureOptions = {}): Promise<string> {
     const oldMode = state.get<string>(MODE)!;
     if (!typeSubscription) {
         try {
             typeSubscription = vscode.commands.registerCommand('type', onType);
             state.set(MODE, 'capture');
             state.resolve();
-        } catch (_) {
+        } catch {
             vscode.window.
                 showErrorMessage(
                     clean(`Master key failed to capture keyboard input. You
@@ -114,36 +126,70 @@ export async function captureKeys(onUpdate: UpdateFn): Promise<string> {
         captureValue = res;
     });
 
+    const session: CaptureSession = {
+        backspace() {
+            if (isCaptured) {
+                return;
+            }
+            if (stringResult.length === 0 && options.cancelOnEmptyBackspace) {
+                finish();
+                return;
+            }
+            stringResult = Array.from(stringResult).slice(0, -1).join('');
+            options.onChange?.(stringResult);
+        },
+        accept() {
+            finish();
+        },
+    };
+
+    const finish = () => {
+        if (isCaptured) {
+            return;
+        }
+        isCaptured = true;
+        clearTypeSubscription();
+        if (activeCapture === session) {
+            activeCapture = undefined;
+        }
+        state.set(MODE, oldMode);
+        state.resolve();
+        captureValue(stringResult);
+    };
+
+    activeCapture = session;
+
     // if a keybinding is defined that changes the key mode, we want to stop capturing keys
     // at this point
     onSet(MODE, (mode) => {
         if (mode !== 'capture') {
             clearTypeSubscription();
+            if (activeCapture === session) {
+                activeCapture = undefined;
+            }
             if (!isCaptured) {
                 isCaptured = true;
-                captureValue(stringResult);
-                return false;
+                // Switching modes cancels the active command, even if some keys have
+                // already been captured.
+                captureValue('');
             }
+            return false;
         }
         return !isCaptured;
     });
 
     // actually handle key presses
     onTypeFn = async (str: string) => {
-        let stop;
-        [stringResult, stop] = onUpdate(stringResult, str);
-        if (stop) {
-            clearTypeSubscription();
-            // setting the mode will call `captureValue`
-            state.set(MODE, oldMode);
-            state.resolve();
-
-            // if the old mode wasn't 'capture', `captureValue` will have already been
-            // called (in the `onSet` block above)
-            if (!isCaptured) {
-                isCaptured = true;
-                captureValue(stringResult);
-            }
+        if (isCaptured) {
+            return;
+        }
+        stringResult += str;
+        options.onChange?.(stringResult);
+        if (
+            options.acceptAfter !== undefined &&
+            stringResult.length >= options.acceptAfter
+        ) {
+            finish();
         }
     };
 
@@ -172,6 +218,22 @@ const captureKeysArgs = z.object({
  * characters as a string in the variable `key.captured`, accessible in any subsequent
  * [expression](/expressions/index).
  *
+ * While waiting for keys, the command activates the implicit
+ * [`capture` mode](/bindings/mode#capture-mode). Typed characters are appended to the
+ * captured text. The following keys are bound by default during capture mode:
+ *
+ * - **Backspace** runs [`master-key.captureBackspace`](/commands/captureBackspace),
+ *   deleting the last captured character.
+ * - **Enter** runs [`master-key.captureAccept`](/commands/captureAccept), accepting the
+ *   text captured so far. If no keys have been captured, the command cancels.
+ *
+ * Input is also accepted automatically once `acceptAfter` keys have been captured. A
+ * binding that changes modes (for example, Escape →
+ * [`master-key.enterNormal`](/commands/enterNormal)) cancels the command, even if some
+ * keys have already been captured. Because Backspace and Enter are ordinary capture-mode
+ * bindings contributed in this extension's `package.json`, you can override them by
+ * defining your own bindings for the `capture` mode.
+ *
  * **Arguments**
  * - `acceptAfter`: The number of keys to capture
  *
@@ -191,18 +253,7 @@ async function captureKeysCmd(args_: unknown): Promise<CommandResult> {
         if (args.text) {
             text = args.text;
         } else {
-            text = await captureKeys((result, char) => {
-                let stop = false;
-                if (char === '\n') {
-                    stop = true;
-                } else {
-                    result += char;
-                    if (result.length >= a.acceptAfter) {
-                        stop = true;
-                    }
-                }
-                return [result, stop];
-            });
+            text = await captureKeys({ acceptAfter: a.acceptAfter });
         }
         if (!text) {
             return 'cancel';
@@ -214,7 +265,7 @@ async function captureKeysCmd(args_: unknown): Promise<CommandResult> {
 }
 
 function captureOneKey() {
-    return captureKeys((_result, char) => [char, true]);
+    return captureKeys({ acceptAfter: 1, cancelOnEmptyBackspace: true });
 }
 
 const charArgs = z.
@@ -233,6 +284,10 @@ const charArgs = z.
  * selected range is replaced with the given character repeated to match the length of
  * the selection.
  *
+ * While the user is prompted for a character (during the implicit
+ * [`capture` mode](/bindings/mode#capture-mode)),
+ * pressing either Backspace or Enter cancels the command.
+ *
  * **Arguments**
  * - `char` (optional): character to replace with
  * - `replaceWholeSelection` (optional): when true, replace the entire selected range with
@@ -247,7 +302,13 @@ async function replaceChar(args_: unknown): Promise<CommandResult> {
 
     let args = validateInput('replaceChar', args_, charArgs);
     if (args) {
-        const char = args.char === undefined ? await captureOneKey() : args.char;
+        let char = args.char;
+        if (char === undefined) {
+            char = await captureOneKey();
+            if (!char) {
+                return 'cancel';
+            }
+        }
         const replaceWholeSelection = args.replaceWholeSelection === true;
         editor.edit((edit) => {
             for (const s of editor.selections) {
@@ -275,6 +336,10 @@ async function replaceChar(args_: unknown): Promise<CommandResult> {
  * Insert given character at the cursor location: if `char` is left blank,
  * user is prompted for the character.
  *
+ * While the user is prompted for a character (during the implicit
+ * [`capture` mode](/bindings/mode#capture-mode)),
+ * pressing either Backspace or Enter cancels the command.
+ *
  * **Arguments**
  * - `char` (optional): character to insert with
  */
@@ -287,7 +352,13 @@ async function insertChar(args_: unknown): Promise<CommandResult> {
 
     let args = validateInput('insertChar', args_, charArgs);
     if (args) {
-        const char = args.char === undefined ? await captureOneKey() : args.char;
+        let char = args.char;
+        if (char === undefined) {
+            char = await captureOneKey();
+            if (!char) {
+                return 'cancel';
+            }
+        }
         editor.edit((edit) => {
             for (const s of editor.selections) {
                 edit.insert(s.active, char);
@@ -296,6 +367,47 @@ async function insertChar(args_: unknown): Promise<CommandResult> {
         args = { ...args, char };
     }
     return args;
+}
+
+/**
+ * @command captureBackspace
+ * @section Inputting Strings
+ * @order 110
+ *
+ * Removes the last character from the text currently being captured by an input-capture
+ * command (such as [`master-key.captureKeys`](/commands/captureKeys) or
+ * [`master-key.search`](/commands/search) with `acceptAfter`). During a one-character
+ * prompt (such as [`master-key.replaceChar`](/commands/replaceChar) or
+ * [`master-key.insertChar`](/commands/insertChar)), where nothing has been captured yet,
+ * this cancels the command. Has no effect when no capture session is active.
+ *
+ * This command is bound to Backspace by default during the implicit
+ * [`capture` mode](/bindings/mode#capture-mode), via a binding contributed in
+ * `package.json`. Defining your own binding for Backspace in the `capture` mode overrides
+ * that default, and you can also bind any other key to this command.
+ */
+function captureBackspace() {
+    activeCapture?.backspace();
+}
+
+/**
+ * @command captureAccept
+ * @section Inputting Strings
+ * @order 110
+ *
+ * Updates the captured text with the current input and ends the active input-capture
+ * command (such as [`master-key.captureKeys`](/commands/captureKeys) or
+ * [`master-key.search`](/commands/search) with `acceptAfter`). If no text has been
+ * captured, the calling command is canceled. Has no effect when no capture session is
+ * active.
+ *
+ * This command is bound to Enter by default during the implicit
+ * [`capture` mode](/bindings/mode#capture-mode), via a binding contributed in
+ * `package.json`. Defining your own binding for Enter in the `capture` mode overrides that
+ * default, and you can also bind any other key to this command.
+ */
+function captureAccept() {
+    activeCapture?.accept();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////
@@ -314,6 +426,20 @@ export async function defineCommands(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand(
             'master-key.captureKeys',
             recordedCommand(captureKeysCmd),
+        ),
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand(
+            'master-key.captureBackspace',
+            captureBackspace,
+        ),
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand(
+            'master-key.captureAccept',
+            captureAccept,
         ),
     );
 
