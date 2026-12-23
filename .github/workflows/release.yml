@@ -28,7 +28,7 @@ jobs:
       - name: Package Extension
         id: package
         run: |
-            PACKAGE_PATH=$(mise run package --force | grep "Packaged:" | sed -n 's/.*Packaged: \([^ ]*\).*/\1/p')
+            PACKAGE_PATH=$(mise run --force package | grep "Packaged:" | sed -n 's/.*Packaged: \([^ ]*\).*/\1/p')
             echo "vsix_path=$PACKAGE_PATH" >> $GITHUB_OUTPUT
       - name: Publish to Open VSX Registry
         uses: HaaLeo/publish-vscode-extension@v2
