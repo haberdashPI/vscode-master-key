@@ -4253,4 +4253,190 @@ pub(crate) mod tests {
             report[0].message
         );
     }
+
+    #[test]
+    fn removal_binding_basic_and_serialized_format() {
+        let data = r#"#:master-keybindings
+        [header]
+        version = "2.2.0"
+
+        [[bind]]
+        key = "ctrl+j"
+        command = "-workbench.action.togglePanel"
+
+        [[bind]]
+        key = "ctrl+s"
+        command = "-workbench.action.files.save"
+        when = "editorFocus"
+
+        [[bind]]
+        key = "escape"
+        command = "-editor.action.inlineSuggest.hide"
+        "#;
+
+        let result = parse_keybinding_data(data.to_string(), None);
+        assert!(
+            result.errors.as_ref().map_or(true, |e| e.is_empty()),
+            "Errors: {:?}",
+            result.errors
+        );
+        let file = result.file.unwrap();
+        assert_eq!(file.key_bind.len(), 3);
+
+        // No `when` specified -> omitted when serialized
+        let val0 = toml::Value::try_from(&file.key_bind[0]).unwrap();
+        assert_eq!(
+            val0.as_table().unwrap().get("command").and_then(|v| v.as_str()),
+            Some("-workbench.action.togglePanel")
+        );
+        assert_eq!(
+            val0.as_table().unwrap().get("key").and_then(|v| v.as_str()),
+            Some("ctrl+j")
+        );
+        assert!(!val0.as_table().unwrap().contains_key("when"));
+
+        // `when` specified -> passed through verbatim (no mode/prefix/editor-focus wrapping)
+        let val1 = toml::Value::try_from(&file.key_bind[1]).unwrap();
+        assert_eq!(
+            val1.as_table().unwrap().get("command").and_then(|v| v.as_str()),
+            Some("-workbench.action.files.save")
+        );
+        assert_eq!(
+            val1.as_table().unwrap().get("key").and_then(|v| v.as_str()),
+            Some("ctrl+s")
+        );
+        assert_eq!(
+            val1.as_table().unwrap().get("when").and_then(|v| v.as_str()),
+            Some("editorFocus")
+        );
+
+        // Bare key -> does NOT add TEXT_FOCUS_CONDITION
+        let val2 = toml::Value::try_from(&file.key_bind[2]).unwrap();
+        assert_eq!(
+            val2.as_table().unwrap().get("command").and_then(|v| v.as_str()),
+            Some("-editor.action.inlineSuggest.hide")
+        );
+        assert_eq!(
+            val2.as_table().unwrap().get("key").and_then(|v| v.as_str()),
+            Some("escape")
+        );
+        assert!(!val2.as_table().unwrap().contains_key("when"));
+    }
+
+    #[test]
+    fn removal_binding_multikey_chord_no_prefix() {
+        let data = r#"#:master-keybindings
+        [header]
+        version = "2.2.0"
+
+        [[bind]]
+        key = "ctrl+k ctrl+d"
+        command = "-editor.action.moveSelectionToNextFindMatch"
+        when = "editorFocus"
+
+        [[bind]]
+        key = "x"
+        command = "cursorRight"
+        prefixes.any = true
+        "#;
+
+        let result = parse_keybinding_data(data.to_string(), None);
+        assert!(
+            result.errors.as_ref().map_or(true, |e| e.is_empty()),
+            "Errors: {:?}",
+            result.errors
+        );
+        let file = result.file.unwrap();
+
+        // Should have only the removal binding and the single `x` Do binding (no prefix)
+        assert_eq!(file.key_bind.len(), 2);
+        match &file.key_bind[0] {
+            BindingOutput::Remove { command, key, when } => {
+                assert_eq!(command, "-editor.action.moveSelectionToNextFindMatch");
+                assert_eq!(key, "ctrl+k ctrl+d");
+                assert_eq!(when.as_deref(), Some("editorFocus"));
+            }
+            other => panic!("Expected Remove binding, got {:?}", other),
+        }
+        assert!(matches!(file.key_bind[1], BindingOutput::Do { .. }));
+    }
+
+    #[test]
+    fn removal_binding_allows_multiple_and_coexists_with_bind() {
+        let data = r#"#:master-keybindings
+        [header]
+        version = "2.2.0"
+
+        [[bind]]
+        key = "ctrl+k"
+        command = "-cmd.one"
+
+        [[bind]]
+        key = "ctrl+k"
+        command = "-cmd.two"
+
+        [[bind]]
+        key = "ctrl+k"
+        command = "my.custom.command"
+        "#;
+
+        let result = parse_keybinding_data(data.to_string(), None);
+        assert!(
+            result.errors.as_ref().map_or(true, |e| e.is_empty()),
+            "Errors: {:?}",
+            result.errors
+        );
+        let file = result.file.unwrap();
+        assert_eq!(file.key_bind.len(), 3);
+        assert!(matches!(file.key_bind[0], BindingOutput::Remove { .. }));
+        assert!(matches!(file.key_bind[1], BindingOutput::Remove { .. }));
+        assert!(matches!(file.key_bind[2], BindingOutput::Do { .. }));
+    }
+
+    #[test]
+    fn removal_binding_warns_on_mode_and_errors_on_empty_name() {
+        let data = r#"#:master-keybindings
+        [header]
+        version = "2.2.0"
+
+        [[mode]]
+        name = "normal"
+        default = true
+        whenNoBinding = "insertCharacters"
+
+        [[bind]]
+        key = "ctrl+j"
+        mode = "normal"
+        command = "-workbench.action.togglePanel"
+        "#;
+
+        let result = parse_keybinding_data(data.to_string(), None);
+        let report = result.errors.as_ref().unwrap();
+        assert_eq!(report.len(), 1, "Reports: {:?}", report);
+        assert_eq!(report[0].level, ErrorLevel::Warn);
+        assert!(
+            report[0].message.contains("`mode` has no effect"),
+            "Message: {}",
+            report[0].message
+        );
+
+        let bad_data = r#"#:master-keybindings
+        [header]
+        version = "2.2.0"
+
+        [[bind]]
+        key = "ctrl+j"
+        command = "-"
+        "#;
+
+        let bad_result = parse_keybinding_data(bad_data.to_string(), None);
+        let bad_report = bad_result.errors.as_ref().unwrap();
+        assert_eq!(bad_report.len(), 1, "Reports: {:?}", bad_report);
+        assert_eq!(bad_report[0].level, ErrorLevel::Error);
+        assert!(
+            bad_report[0].message.contains("must specify a command name"),
+            "Message: {}",
+            bad_report[0].message
+        );
+    }
 }

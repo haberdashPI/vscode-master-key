@@ -274,7 +274,8 @@ export class DocViewProvider implements vscode.WebviewViewProvider {
         // conditioned on each `prefix:mode`
         for (let i = 0; i < bindings.n_bindings(); i++) {
             const binding = bindings.binding(i);
-            if (binding?.command == 'master-key.ignore') {
+            if (binding?.command == 'master-key.ignore' ||
+                binding?.command?.startsWith('-')) {
                 continue;
             }
             const mode = getRequiredMode(binding.when);
@@ -304,7 +305,8 @@ export class DocViewProvider implements vscode.WebviewViewProvider {
         const bindingMap: Record<string, Record<string, IVisualKeyBinding>> = {};
         for (let i = 0; i < bindings.n_bindings(); i++) {
             const binding = bindings.binding(i);
-            if (binding.command === 'master-key.ignore') {
+            if (binding.command === 'master-key.ignore' ||
+                binding.command.startsWith('-')) {
                 continue;
             }
             let label = prettifyPrefix(binding.key);

@@ -315,7 +315,7 @@ type PaletteCandidate =
 function* iterPaletteCandidates(keyFile: KeyFileResult): Generator<PaletteCandidate> {
     for (let i = 0; i < keyFile.n_bindings(); i++) {
         const binding: PaletteKeyBinding = keyFile.binding(i);
-        if (binding.command === 'master-key.ignore') {
+        if (binding.command === 'master-key.ignore' || binding.command.startsWith('-')) {
             continue;
         }
         const docs = keyFile.docs(i);

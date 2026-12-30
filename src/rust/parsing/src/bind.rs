@@ -97,7 +97,12 @@ pub struct BindingInput {
     /// - ❗`command`: A string denoting the command to execute. This is a command defined by
     ///   VSCode or an extension thereof. See [finding commands](#finding-commands). This
     ///   field has special behavior when set to`runCommands` (see
-    ///   [running multiple commands](#running-multiple-commands)).
+    ///   [running multiple commands](#running-multiple-commands)). As in VSCode's
+    ///   `keybindings.json`, prefixing a command name with `-` (e.g.
+    ///   `"-workbench.action.togglePanel"`) removes an existing keybinding for that key and
+    ///   command instead of binding a Master Key command. Removal bindings emit `key` and
+    ///   `when` directly to `keybindings.json` without mode, prefix, or editor-focus
+    ///   conditions.
     #[serde(default = "span_required_default")]
     pub command: Spanned<Required<TypedValue<String>>>,
 
@@ -833,6 +838,11 @@ lazy_static! {
 }
 
 impl Binding {
+    // returns true when this binding removes a keybinding using VSCode's `-` command prefix
+    pub(crate) fn is_removal(&self) -> bool {
+        self.commands.len() == 1 && self.commands[0].command.starts_with('-')
+    }
+
     // compute value of `repeat` field, after resolving any `expression` contained in it
     pub fn repeat(&self, scope: &mut Scope) -> ResultVec<i32> {
         return scope
@@ -934,6 +944,15 @@ impl Binding {
             panic!("`foreach` included unresolved variables"); // LCOV_EXCL_LINE
         }
 
+        // check whether this is a VSCode keybinding removal (`command` prefixed with `-`)
+        let is_removal = commands.len() == 1 && commands[0].command.starts_with('-');
+        if is_removal && commands[0].command == "-" {
+            return Err(err!(
+                "Removal command `-` must specify a command name after `-`"
+            ))
+            .with_range(&input.command.span())?;
+        }
+
         // finalKey validation
         let has_prefix = commands.iter().any(|c| c.command == "master-key.prefix");
         let final_key_result: Option<bool> = resolve!(input, finalKey, scope)?;
@@ -946,6 +965,15 @@ impl Binding {
         }
 
         // mode validation
+        if is_removal && input.mode.is_some() {
+            let mode_span = input.mode.as_ref().unwrap().span().clone();
+            let err: Result<()> = Err(wrn!(
+                "`mode` has no effect on removal bindings (commands prefixed with `-`) \
+                 and will be ignored"
+            ))
+            .with_range(&mode_span);
+            warnings.push(err.unwrap_err());
+        }
         let (mode_span, mode) = match input.mode {
             Some(ref mode) => (mode.span().clone(), mode.clone().resolve("mode", scope)?),
             Option::None => (UNKNOWN_RANGE, vec![scope.default_mode.clone()]),
@@ -975,9 +1003,11 @@ impl Binding {
 
         // require that bare keybindings (those without a modifier key) be specific to
         // `textEditorFocus` by adding text focus if the binding doesn't have a modifier, we
-        // cannot expect reliable behavior outside of a editor window for such binding
+        // cannot expect reliable behavior outside of a editor window for such binding.
+        // Removal bindings (`-` prefix) emit `when` verbatim so VSCode can match and
+        // remove the target keybinding.
         let has_modifier = KEY_WITH_MODIFIER.is_match(&key[0]);
-        when = if !has_modifier {
+        when = if !is_removal && !has_modifier {
             if let Some(w) = when {
                 Some(format!("({}) && {TEXT_FOCUS_CONDITION}", w))
             } else {
@@ -1024,6 +1054,9 @@ impl Binding {
         implicit_prefixes.insert("".to_string());
         let empty_vec = vec![];
         for (bind, span) in binds.iter().zip(spans) {
+            if bind.is_removal() {
+                continue;
+            }
             let explicit_prefixes = match &bind.prefixes {
                 Prefix::Any(false) => &empty_vec,
                 Prefix::AnyOf(x) => x,
@@ -1094,6 +1127,9 @@ impl Binding {
         // expand all explicit prefix definitions that are defined by the entire set
         // of prefixes defined elsewhere (Any(true) and AllBut(...))
         for (bind, span) in binds.iter_mut().zip(spans.iter()) {
+            if bind.is_removal() {
+                continue;
+            }
             bind.prefixes = match &bind.prefixes {
                 Prefix::Any(true) => Prefix::AnyOf(all_sorted_prefixes.clone()),
                 Prefix::Any(false) => Prefix::AnyOf(vec!["".to_string()]),
@@ -1228,6 +1264,13 @@ pub enum BindingOutput {
     },
     #[serde(rename = "master-key.ignore")]
     Ignore { key: String, when: Option<String> },
+    #[serde(untagged)]
+    Remove {
+        command: String,
+        key: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        when: Option<String>,
+    },
 }
 
 // the priority of a binding determines how it will be sorted in `keybindings.json`
@@ -1272,6 +1315,9 @@ impl BindingOutput {
                 },
             ) => f64::total_cmp(a, b),
             (Self::Ignore { .. }, Self::Ignore { .. }) => std::cmp::Ordering::Equal,
+            (Self::Remove { .. }, Self::Remove { .. }) => std::cmp::Ordering::Equal,
+            (Self::Remove { .. }, _) => std::cmp::Ordering::Less,
+            (_, Self::Remove { .. }) => std::cmp::Ordering::Greater,
             (Self::Prefix { .. }, Self::Do { .. }) => std::cmp::Ordering::Less,
             (Self::Do { .. }, Self::Prefix { .. }) => std::cmp::Ordering::Greater,
             (Self::Ignore { .. }, _) => std::cmp::Ordering::Less,
@@ -1302,6 +1348,7 @@ impl KeyId for BindingOutput {
             BindingOutput::Do { args, .. } => args.key_id(),
             BindingOutput::Prefix { args, .. } => args.key_id(),
             BindingOutput::Ignore { .. } => -1,
+            BindingOutput::Remove { .. } => -1,
         }
     }
 }
@@ -1606,6 +1653,14 @@ impl Binding {
         codes: &mut BindingCodes,
         warnings: &mut Vec<ParseError>,
     ) -> ResultVec<Vec<BindingOutput>> {
+        if self.is_removal() {
+            return Ok(vec![BindingOutput::Remove {
+                command: self.commands[0].command.clone(),
+                key: self.key.join(" "),
+                when: self.when.clone(),
+            }]);
+        }
+
         let mut result = Vec::new();
         let binding_hash_str = hex::encode(binding_hash);
 

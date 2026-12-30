@@ -832,6 +832,9 @@ impl Modes {
         }
 
         for (id, bind) in bindings.iter().enumerate() {
+            if bind.is_removal() {
+                continue;
+            }
             let mut implicit_modes = Vec::new();
             for mode in &bind.mode {
                 if let Some(fallback_from) = fallback_for.get(mode) {
